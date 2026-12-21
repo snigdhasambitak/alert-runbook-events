@@ -1,6 +1,7 @@
 """An MCP server that sends an event when an alert fires, and serves the runbook for it."""
 from __future__ import annotations
 
+import hmac
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
@@ -11,6 +12,10 @@ from fastmcp import FastMCP
 from fastmcp_events import EventsExtension
 
 RUNBOOKS = Path(__file__).parent / "runbooks"
+TOKEN_FILE = Path(__file__).parent / "alerts.token"
+if not TOKEN_FILE.is_file():
+    raise SystemExit("Create the token first: openssl rand -hex 32 > alerts.token")
+TOKEN = TOKEN_FILE.read_text().strip()
 
 mcp = FastMCP("runbooks")
 events = EventsExtension()
@@ -40,6 +45,8 @@ def find_runbook(alert: str) -> str:
 @mcp.custom_route("/alerts", methods=["POST"])
 async def alerts(request: Request) -> JSONResponse:
     """Takes the webhook that Prometheus Alertmanager sends."""
+    if not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {TOKEN}"):
+        return JSONResponse({"error": "missing or wrong token"}, status_code=401)
     firing = [a["labels"] for a in (await request.json())["alerts"] if a["status"] == "firing"]
     sent, rejected = 0, 0
     for labels in firing:
@@ -54,4 +61,4 @@ async def alerts(request: Request) -> JSONResponse:
 
 
 if __name__ == "__main__":
-    mcp.run("http", host="127.0.0.1", port=8765)
+    mcp.run("http", host="127.0.0.1", port=8765, allowed_hosts=["host.docker.internal"])
