@@ -10,7 +10,10 @@ Built with FastMCP 4.2.10 and `fastmcp-events`. Events are experimental in both 
 
 ## Run it
 
+Create the token that Alertmanager and `fire.sh` send, then start the server:
+
 ```sh
+openssl rand -hex 32 > alerts.token
 uv run server.py
 ```
 
@@ -24,6 +27,19 @@ In a third, fire an alert the way Alertmanager would:
 
 ```sh
 ./fire.sh NodeDiskUsageHigh db-1
+```
+
+## Send alerts from a real Alertmanager
+
+`alertmanager.yml` sends every alert to the server with the token from `alerts.token`. The server allows the host name `host.docker.internal`, which Docker Desktop uses for your machine:
+
+```sh
+docker run -d --name alertmanager -p 127.0.0.1:9093:9093 \
+  -v "$PWD/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+  -v "$PWD/alerts.token:/etc/alertmanager/alerts.token:ro" \
+  prom/alertmanager:v0.35.1
+curl -s localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
+  -d '[{"labels": {"alertname": "NodeDiskUsageHigh", "instance": "db-1"}}]'
 ```
 
 ## Use it from Claude Code
@@ -42,6 +58,7 @@ Approve the `runbooks` server, then ask Claude to subscribe to `alert.fired`.
 | --- | --- |
 | `server.py` | The MCP server: the `alert.fired` event, the `find_runbook` tool and the `/alerts` webhook |
 | `watch.py` | A client that subscribes and prints each event with its runbook |
-| `fire.sh` | Sends the JSON that Alertmanager sends |
+| `fire.sh` | Sends the JSON that Alertmanager sends, with the token |
+| `alertmanager.yml` | Alertmanager config that sends alerts to the server |
 | `runbooks/` | Three sample runbooks |
 | `.mcp.json` | Adds the server to Claude Code in this folder |
